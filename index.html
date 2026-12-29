@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>WebGL AR — Three.js + MindAR</title>
+  <title>WebAR Тест — Встроенный маркер Hiro</title>
   <style>
     * {
       box-sizing: border-box;
@@ -14,16 +14,36 @@
       width: 100%;
       height: 100%;
       overflow: hidden;
-      background: #111;
+      background: #0f172a;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      color: #fff;
+      color: #f8fafc;
     }
-    #ar-container {
+    .screen {
       position: relative;
       width: 100vw;
       height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
     }
-    .hud {
+    video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+    }
+    canvas#ar-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      pointer-events: none;
+    }
+    .hud-top {
       position: fixed;
       top: 16px;
       left: 16px;
@@ -32,137 +52,406 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      pointer-events: none;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .badge {
-      background: rgba(0, 0, 0, 0.65);
+      background: rgba(15, 23, 42, 0.78);
       backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       padding: 10px 14px;
-      border-radius: 10px;
+      border-radius: 12px;
       font-size: 14px;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      display: flex;
+      align-items: center;
+      gap: 8px;
     }
-    .status-dot {
-      display: inline-block;
-      width: 8px;
-      height: 8px;
+    .dot {
+      width: 9px;
+      height: 9px;
       border-radius: 50%;
       background: #f59e0b;
-      margin-right: 8px;
+      flex-shrink: 0;
     }
-    .status-dot.active {
+    .dot.ok {
       background: #10b981;
+      box-shadow: 0 0 10px #10b981;
     }
-    .hint {
+    .dot.err {
+      background: #ef4444;
+    }
+    .btn {
+      background: #0284c7;
+      color: #fff;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn:active {
+      transform: scale(0.98);
+    }
+    .start-card {
+      position: relative;
+      z-index: 20;
+      max-width: 420px;
+      margin: 16px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 20px;
+      padding: 24px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .start-card h1 {
+      font-size: 20px;
+      margin-bottom: 10px;
+    }
+    .start-card p {
+      font-size: 14px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      margin-bottom: 18px;
+    }
+    .marker-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: rgba(2, 6, 23, 0.88);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .marker-modal.open {
+      display: flex;
+    }
+    .marker-box {
+      background: #ffffff;
+      color: #0f172a;
+      border-radius: 20px;
+      padding: 24px;
+      max-width: 360px;
+      width: 100%;
+      text-align: center;
+    }
+    .marker-box h2 {
+      font-size: 18px;
+      margin-bottom: 8px;
+    }
+    .marker-box p {
+      font-size: 13px;
+      color: #475569;
+      margin-bottom: 16px;
+    }
+    .marker-svg-wrap {
+      background: #fff;
+      padding: 16px;
+      border: 2px dashed #cbd5e1;
+      border-radius: 12px;
+      display: inline-block;
+      margin-bottom: 16px;
+    }
+    .hud-bottom {
       position: fixed;
       bottom: 20px;
       left: 50%;
       transform: translateX(-50%);
       z-index: 10;
-      background: rgba(0, 0, 0, 0.7);
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
       padding: 10px 16px;
       border-radius: 999px;
       font-size: 13px;
       text-align: center;
-      max-width: 90vw;
-      border: 1px solid rgba(255, 255, 255, 0.15);
+      max-width: 92vw;
+    }
+    .hidden {
+      display: none !important;
     }
   </style>
-
-  <script type="importmap">
-    {
-      "imports": {
-        "three": "https://unpkg.com",
-        "three/addons/": "https://unpkg.com",
-        "mindar-image-three": "https://jsdelivr.net"
-      }
-    }
-  </script>
 </head>
 <body>
 
-  <div class="hud">
+  <div class="hud-top">
     <div class="badge">
-      <span id="status-dot" class="status-dot"></span>
-      <span id="status-text">Инициализация камеры...</span>
+      <span id="status-dot" class="dot"></span>
+      <span id="status-text">Ожидание запуска камеры</span>
+    </div>
+    <button id="toggle-marker-btn" class="btn">Показать маркер</button>
+  </div>
+
+  <div class="screen">
+    <div id="start-card" class="start-card">
+      <h1>Тестовый WebAR (без внешних файлов)</h1>
+      <p>
+        Нажмите «Запустить камеру», затем откройте встроенный контрастный маркер на другом экране (или распечатайте) и наведите на него камеру.
+      </p>
+      <button id="start-btn" class="btn" style="width: 100%; padding: 14px;">Запустить камеру и AR</button>
     </div>
   </div>
 
-  <div class="hint">
-    Наведите камеру на тестовый маркер MindAR (card.png)
+  <video id="cam-video" playsinline muted class="hidden"></video>
+  <canvas id="ar-canvas" class="hidden"></canvas>
+  <canvas id="proc-canvas" width="160" height="120" class="hidden"></canvas>
+
+  <div id="hud-bottom" class="hud-bottom hidden">
+    Наведите камеру на чёрно-белый квадратный маркер с крестом внутри
   </div>
 
-  <div id="ar-container"></div>
+  <!-- Модальное окно со встроенным векторным маркером -->
+  <div id="marker-modal" class="marker-modal">
+    <div class="marker-box">
+      <h2>Тестовый маркер</h2>
+      <p>Откройте этот экран на ПК/планшете и наведите камеру телефона</p>
+      <div class="marker-svg-wrap">
+        <svg width="200" height="200" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+          <rect x="0" y="0" width="200" height="200" fill="#ffffff"/>
+          <rect x="10" y="10" width="180" height="180" fill="#000000"/>
+          <rect x="38" y="38" width="124" height="124" fill="#ffffff"/>
+          <!-- Внутренний асимметричный узор для ориентации -->
+          <rect x="55" y="55" width="35" height="90" fill="#000000"/>
+          <rect x="110" y="55" width="35" height="90" fill="#000000"/>
+          <rect x="85" y="85" width="30" height="30" fill="#000000"/>
+          <rect x="110" y="55" width="35" height="25" fill="#ffffff"/>
+        </svg>
+      </div>
+      <br />
+      <button id="close-marker-btn" class="btn" style="width: 100%;">Закрыть маркер</button>
+    </div>
+  </div>
 
-  <script type="module">
-    import * as THREE from 'three';
-    import { MindARThree } from 'mindar-image-three';
-
+  <script>
+    const startBtn = document.getElementById('start-btn');
+    const startCard = document.getElementById('start-card');
+    const video = document.getElementById('cam-video');
+    const arCanvas = document.getElementById('ar-canvas');
+    const arCtx = arCanvas.getContext('2d');
+    const procCanvas = document.getElementById('proc-canvas');
+    const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
     const statusDot = document.getElementById('status-dot');
     const statusText = document.getElementById('status-text');
+    const hudBottom = document.getElementById('hud-bottom');
+    const markerModal = document.getElementById('marker-modal');
+    const toggleMarkerBtn = document.getElementById('toggle-marker-btn');
+    const closeMarkerBtn = document.getElementById('close-marker-btn');
 
-    const mindarThree = new MindARThree({
-      container: document.querySelector('#ar-container'),
-      imageTargetSrc: 'https://jsdelivr.net',
-    });
+    toggleMarkerBtn.addEventListener('click', () => markerModal.classList.add('open'));
+    closeMarkerBtn.addEventListener('click', () => markerModal.classList.remove('open'));
 
-    const { renderer, scene, camera } = mindarThree;
+    let tracked = false;
+    let targetX = 0.5;
+    let targetY = 0.5;
+    let targetScale = 1.0;
+    let smoothX = 0.5;
+    let smoothY = 0.5;
+    let smoothScale = 1.0;
+    let angle = 0;
 
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
-    scene.add(ambientLight);
+    function resizeCanvas() {
+      arCanvas.width = window.innerWidth * window.devicePixelRatio;
+      arCanvas.height = window.innerHeight * window.devicePixelRatio;
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
-    dirLight.position.set(1, 2, 2);
-    scene.add(dirLight);
+    // Поиск высококонтрастного тёмного квадратного контура в центре кадра
+    function detectMarker() {
+      const w = procCanvas.width;
+      const h = procCanvas.height;
+      procCtx.drawImage(video, 0, 0, w, h);
+      const img = procCtx.getImageData(0, 0, w, h).data;
 
-    const anchor = mindarThree.addAnchor(0);
+      let sumX = 0, sumY = 0, darkCount = 0;
+      let minX = w, maxX = 0, minY = h, maxY = 0;
 
-    const planeGeo = new THREE.PlaneGeometry(1, 0.55);
-    const planeMat = new THREE.MeshBasicMaterial({
-      color: 0x0ea5e9,
-      transparent: true,
-      opacity: 0.35,
-    });
-    const plane = new THREE.Mesh(planeGeo, planeMat);
-    anchor.group.add(plane);
+      // Анализируем центральную область кадра
+      const x0 = Math.floor(w * 0.15);
+      const x1 = Math.floor(w * 0.85);
+      const y0 = Math.floor(h * 0.15);
+      const y1 = Math.floor(h * 0.85);
 
-    const cubeGeo = new THREE.BoxGeometry(0.35, 0.35, 0.35);
-    const cubeMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      metalness: 0.3,
-      roughness: 0.2,
-    });
-    const cube = new THREE.Mesh(cubeGeo, cubeMat);
-    cube.position.set(0, 0, 0.25);
-    anchor.group.add(cube);
+      let brightCenter = 0;
+      let totalCenter = 0;
 
-    anchor.onTargetFound = () => {
-      statusDot.classList.add('active');
-      statusText.textContent = 'Маркер найден';
-    };
-
-    anchor.onTargetLost = () => {
-      statusDot.classList.remove('active');
-      statusText.textContent = 'Поиск маркера...';
-    };
-
-    const startAR = async () => {
-      try {
-        await mindarThree.start();
-        statusText.textContent = 'Камера активна. Наведите на маркер';
-
-        renderer.setAnimationLoop(() => {
-          cube.rotation.x += 0.015;
-          cube.rotation.y += 0.02;
-          renderer.render(scene, camera);
-        });
-      } catch (err) {
-        console.error(err);
-        statusText.textContent = 'Ошибка доступа к камере (нужен HTTPS)';
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const i = (y * w + x) * 4;
+          const lum = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+          if (lum < 75) {
+            sumX += x;
+            sumY += y;
+            darkCount++;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
       }
-    };
 
-    startAR();
+      const boxW = maxX - minX;
+      const boxH = maxY - minY;
+      const aspect = boxH > 0 ? boxW / boxH : 0;
+
+      if (darkCount > 180 && boxW > 22 && boxH > 22 && aspect > 0.65 && aspect < 1.45) {
+        const cx = Math.floor((minX + maxX) / 2);
+        const cy = Math.floor((minY + maxY) / 2);
+        const innerR = Math.max(4, Math.floor(Math.min(boxW, boxH) * 0.22));
+
+        for (let y = cy - innerR; y <= cy + innerR; y++) {
+          for (let x = cx - innerR; x <= cx + innerR; x++) {
+            if (x >= 0 && x < w && y >= 0 && y < h) {
+              const i = (y * w + x) * 4;
+              const lum = 0.299 * img[i] + 0.587 * img[i + 1] + 0.114 * img[i + 2];
+              totalCenter++;
+              if (lum > 130) brightCenter++;
+            }
+          }
+        }
+
+        // Проверяем контраст: тёмная рамка снаружи + светлая середина с узором
+        if (totalCenter > 0 && brightCenter / totalCenter > 0.25) {
+          tracked = true;
+          targetX = cx / w;
+          targetY = cy / h;
+          targetScale = Math.max(0.6, Math.min(2.4, boxW / 55));
+          return;
+        }
+      }
+      tracked = false;
+    }
+
+    // 3D-проекция вращающегося куба поверх обнаруженного маркера
+    function project3D(pt, cx, cy, size, rotX, rotY) {
+      let [x, y, z] = pt;
+      // Вращение по Y
+      let x1 = x * Math.cos(rotY) - z * Math.sin(rotY);
+      let z1 = x * Math.sin(rotY) + z * Math.cos(rotY);
+      // Вращение по X
+      let y2 = y * Math.cos(rotX) - z1 * Math.sin(rotX);
+      let z2 = y * Math.sin(rotX) + z1 * Math.cos(rotX);
+
+      const fov = 3.2;
+      const scale = fov / (fov + z2 + 2.2);
+      return [cx + x1 * size * scale, cy + y2 * size * scale];
+    }
+
+    function drawARObject(cx, cy, size, rot) {
+      const vertices = [
+        [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1],
+        [-1, -1,  1], [1, -1,  1], [1, 1,  1], [-1, 1,  1]
+      ];
+      const edges = [
+        [0,1],[1,2],[2,3],[3,0],
+        [4,5],[5,6],[6,7],[7,4],
+        [0,4],[1,5],[2,6],[3,7]
+      ];
+      const faces = [
+        { idx: [0,1,2,3], color: 'rgba(14, 165, 233, 0.35)' },
+        { idx: [4,5,6,7], color: 'rgba(56, 189, 248, 0.45)' },
+        { idx: [0,1,5,4], color: 'rgba(2, 132, 199, 0.40)' },
+        { idx: [2,3,7,6], color: 'rgba(125, 211, 252, 0.40)' }
+      ];
+
+      const projected = vertices.map(v => project3D(v, cx, cy, size, rot * 0.7, rot));
+
+      // Подложка на плоскости маркера
+      arCtx.save();
+      arCtx.beginPath();
+      arCtx.ellipse(cx, cy + size * 0.55, size * 0.85, size * 0.3, 0, 0, Math.PI * 2);
+      arCtx.fillStyle = 'rgba(16, 185, 129, 0.25)';
+      arCtx.fill();
+      arCtx.strokeStyle = '#10b981';
+      arCtx.lineWidth = 2;
+      arCtx.stroke();
+      arCtx.restore();
+
+      // Грани куба
+      faces.forEach(f => {
+        arCtx.beginPath();
+        f.idx.forEach((vi, idx) => {
+          const [px, py] = projected[vi];
+          if (idx === 0) arCtx.moveTo(px, py);
+          else arCtx.lineTo(px, py);
+        });
+        arCtx.closePath();
+        arCtx.fillStyle = f.color;
+        arCtx.fill();
+      });
+
+      // Рёбра куба
+      arCtx.strokeStyle = '#e0f2fe';
+      arCtx.lineWidth = 2.5;
+      edges.forEach(([a, b]) => {
+        arCtx.beginPath();
+        arCtx.moveTo(projected[a][0], projected[a][1]);
+        arCtx.lineTo(projected[b][0], projected[b][1]);
+        arCtx.stroke();
+      });
+
+      // Подпись над объектом
+      arCtx.fillStyle = '#ffffff';
+      arCtx.font = 'bold ' + Math.round(14 * window.devicePixelRatio) + 'px sans-serif';
+      arCtx.textAlign = 'center';
+      arCtx.fillText('WebAR Объект активен', cx, cy - size * 0.9);
+    }
+
+    function renderLoop() {
+      arCtx.clearRect(0, 0, arCanvas.width, arCanvas.height);
+
+      if (video.readyState >= 2) {
+        detectMarker();
+      }
+
+      if (tracked) {
+        statusDot.className = 'dot ok';
+        statusText.textContent = 'Маркер распознан';
+
+        smoothX += (targetX - smoothX) * 0.22;
+        smoothY += (targetY - smoothY) * 0.22;
+        smoothScale += (targetScale - smoothScale) * 0.2;
+        angle += 0.03;
+
+        const cx = smoothX * arCanvas.width;
+        const cy = smoothY * arCanvas.height;
+        const size = 65 * window.devicePixelRatio * smoothScale;
+
+        drawARObject(cx, cy, size, angle);
+      } else {
+        statusDot.className = 'dot';
+        statusText.textContent = 'Поиск маркера в кадре...';
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    startBtn.addEventListener('click', async () => {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } },
+          audio: false
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        startCard.classList.add('hidden');
+        video.classList.remove('hidden');
+        arCanvas.classList.remove('hidden');
+        hudBottom.classList.remove('hidden');
+
+        statusDot.className = 'dot';
+        statusText.textContent = 'Камера активна';
+        requestAnimationFrame(renderLoop);
+      } catch (err) {
+        statusDot.className = 'dot err';
+        statusText.textContent = 'Нет доступа к камере (требуется HTTPS)';
+        alert('Не удалось включить камеру. Убедитесь, что страница открыта по HTTPS и доступ к камере разрешён.');
+      }
+    });
   </script>
 </body>
 </html>
